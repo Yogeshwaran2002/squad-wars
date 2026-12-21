@@ -6,17 +6,31 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
 
+const log = require('./utils/logger');
+const requestLogger = require('./middleware/requestLogger');
+
 const gameRoutes = require('./routes/game');
 const roomRoutes = require('./routes/room');
 const leaderboardRoutes = require('./routes/leaderboard');
 const tournamentRoutes = require('./routes/tournament');
 
+// ── Process-level crash handlers ─────────────────────────────────────────────
+process.on('uncaughtException', (err) => {
+    log.exception('uncaught_exception', err);
+    process.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+    log.exception('unhandled_rejection', reason instanceof Error ? reason : new Error(String(reason)));
+});
+
 const app = express();
 
-// ── Security ──────────────────────────────────────────────────────────────────
+// ── Security + logging ───────────────────────────────────────────────────────
 app.use(helmet({ contentSecurityPolicy: false }));  // CSP handled by game HTML
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '64kb' }));
+app.use(requestLogger);
 
 // Strict limiter for mutations (create/join/start/events)
 const writeLimiter = rateLimit({
@@ -60,9 +74,9 @@ app.use((req, res) => res.status(404).json({ error: 'not_found' }));
 
 // Error handler
 app.use((err, req, res, _next) => {
-    console.error(err.stack);
+    log.exception('express_error', err, { path: req.path, method: req.method });
     res.status(500).json({ error: 'internal_error' });
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Squad Wars backend running on :${PORT}`));
+app.listen(PORT, () => log.info('server_started', { port: PORT, env: process.env.NODE_ENV || 'development' }));

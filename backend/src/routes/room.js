@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const { createRoom, getRoom, joinRoom, pushEvent, heartbeat, getRoomSnapshot } = require('../db/rooms');
+const log = require('../utils/logger');
+const audit = require('../utils/audit');
 
 /**
  * POST /api/room/create
@@ -17,6 +19,7 @@ router.post('/create', (req, res) => {
         venueId: venue_id || null,
     });
 
+    audit.roomCreated(room.code, device_id, room.mode, room.maxPlayers);
     res.json({ code: room.code, room_id: room.id });
 });
 
@@ -29,8 +32,12 @@ router.post('/join', (req, res) => {
     if (!code || !device_id) return res.status(400).json({ error: 'missing_params' });
 
     const result = joinRoom(code, { deviceId: device_id, name, team });
-    if (result.error) return res.status(409).json({ error: result.error });
+    if (result.error) {
+        log.warn('join_failed', { code, reason: result.error });
+        return res.status(409).json({ error: result.error });
+    }
 
+    audit.playerJoined(code, device_id, name, team, result.room.players.length);
     res.json({ player: result.player, room: getRoomSnapshot(result.room.code) });
 });
 
@@ -57,6 +64,10 @@ router.post('/:code/event', (req, res) => {
 
     const ok = pushEvent(req.params.code, { device_id, type, payload });
     if (!ok) return res.status(404).json({ error: 'room_not_found' });
+
+    if (type === 'hit') {
+        audit.hitFired(req.params.code, device_id, payload?.target, payload?.damage);
+    }
 
     res.json({ ok: true });
 });
@@ -86,6 +97,7 @@ router.post('/:code/start', (req, res) => {
 
     room.state = 'playing';
     room.startedAt = Date.now();
+    audit.gameStarted(req.params.code, room.players.length, room.mode);
     res.json({ ok: true, started_at: room.startedAt });
 });
 
