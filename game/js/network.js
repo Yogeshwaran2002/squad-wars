@@ -67,9 +67,9 @@ const Network = (() => {
         });
     }
 
-    async function sendHeartbeat(score, health) {
+    async function sendHeartbeat(yaw) {
         if (!roomCode) return;
-        return post(`/api/room/${roomCode}/heartbeat`, { score, health }).catch(() => {});
+        return post(`/api/room/${roomCode}/heartbeat`, { yaw }).catch(() => {});
     }
 
     // ── State polling ─────────────────────────────────────────────────────────
@@ -79,10 +79,10 @@ const Network = (() => {
         poll();
         pollTimer = setInterval(poll, SW_CONFIG.pollIntervalMs || 150);
 
-        // Heartbeat every 2s
+        // Heartbeat every 2s — reports liveness + live aim yaw
         setInterval(() => {
             const game = window.Game;
-            if (game) sendHeartbeat(game.myScore, game.myHealth);
+            if (game) sendHeartbeat(game.yaw);
         }, 2000);
     }
 

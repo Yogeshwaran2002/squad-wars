@@ -73,13 +73,16 @@ const UI = (() => {
         const el = document.getElementById('countdown-num');
         let n = from;
         el.textContent = n;
+        if (window.FX) FX.beep();
         const t = setInterval(() => {
             n--;
             if (n <= 0) {
                 clearInterval(t);
                 el.textContent = 'GO!';
+                if (window.FX) { FX.beep(); FX.beep(); }
             } else {
                 el.textContent = n;
+                if (window.FX) FX.beep();
             }
         }, 1000);
     }

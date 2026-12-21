@@ -12,7 +12,8 @@
 
 const AR = (() => {
     let yaw = 0, pitch = 0, roll = 0;
-    let baseYaw = null;    // calibrated zero
+    let baseYaw = null;    // calibrated zero heading
+    let basePitch = null;  // calibrated zero tilt (however you hold the phone = looking at horizon)
     let gyroReady = false;
     let cameraReady = false;
     let onReady = null;
@@ -64,6 +65,7 @@ const AR = (() => {
 
             // alpha = yaw (compass), beta = pitch (tilt fwd/back), gamma = roll
             if (baseYaw === null) baseYaw = e.alpha;
+            if (basePitch === null) basePitch = e.beta || 0;
 
             yaw   = ((e.alpha - baseYaw + 360) % 360);  // 0–360, relative to calibration
             pitch = e.beta  || 0;                        // –180..180
@@ -111,7 +113,9 @@ const AR = (() => {
 
         // Normalize yaw diff to -180..180
         let dyaw = ((relativeYaw - yaw + 540) % 360) - 180;
-        let delev = relativeElev - pitch;
+        // Elevation relative to the calibrated hold — so opponents sit on the
+        // horizon no matter how the phone is tilted when you aim.
+        let delev = relativeElev - (pitch - (basePitch || 0));
 
         if (Math.abs(dyaw) > HFOV / 2 || Math.abs(delev) > VFOV / 2) return null;
 
@@ -121,8 +125,8 @@ const AR = (() => {
         };
     }
 
-    /** Recalibrate zero-yaw to current heading. */
-    function recalibrate() { baseYaw = null; }
+    /** Recalibrate zero-yaw and zero-pitch to current heading. */
+    function recalibrate() { baseYaw = null; basePitch = null; }
 
     // ── Public ────────────────────────────────────────────────────────────────
 

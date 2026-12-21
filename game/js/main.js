@@ -31,6 +31,11 @@
         console.log('AR ready');
     });
 
+    // Unlock WebAudio on the first user gesture (browsers require this)
+    const unlockAudio = () => { FX.unlock(); window.removeEventListener('touchstart', unlockAudio); window.removeEventListener('click', unlockAudio); };
+    window.addEventListener('touchstart', unlockAudio, { once: false });
+    window.addEventListener('click', unlockAudio, { once: false });
+
     // ── 4. Listen for network state updates ───────────────────────────────────
     Network.on('state', snap => {
         Game.applyServerState(snap);

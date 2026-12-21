@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { createRoom, getRoom, joinRoom, pushEvent, heartbeat, getRoomSnapshot } = require('../db/rooms');
+const { createRoom, getRoom, joinRoom, registerHit, pushEvent, heartbeat, getRoomSnapshot } = require('../db/rooms');
 const log = require('../utils/logger');
 const audit = require('../utils/audit');
 
@@ -62,12 +62,20 @@ router.post('/:code/event', (req, res) => {
     const { device_id, type, payload } = req.body;
     if (!device_id || !type) return res.status(400).json({ error: 'missing_params' });
 
+    // Hits are resolved server-side (authoritative health/score/death/respawn)
+    if (type === 'hit') {
+        const result = registerHit(req.params.code, {
+            shooterId: device_id,
+            targetId:  payload?.target,
+            damage:    payload?.damage || 25,
+        });
+        if (!result) return res.status(409).json({ error: 'hit_rejected' });
+        audit.hitFired(req.params.code, device_id, payload?.target, payload?.damage);
+        return res.json({ ok: true, ...result });
+    }
+
     const ok = pushEvent(req.params.code, { device_id, type, payload });
     if (!ok) return res.status(404).json({ error: 'room_not_found' });
-
-    if (type === 'hit') {
-        audit.hitFired(req.params.code, device_id, payload?.target, payload?.damage);
-    }
 
     res.json({ ok: true });
 });

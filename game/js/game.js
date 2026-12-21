@@ -1,29 +1,38 @@
 /**
- * game.js — Core game loop: render, hit detection, scoring.
+ * game.js — Core game loop: render, aim, hit detection, scoring, effects.
  *
  * Renders on top of the camera feed using a 2D canvas.
  * Uses gyroscope yaw/pitch from ar.js to aim.
- * Hit detection: when you fire, we raycast against opponent "beacons"
- * projected onto screen. If the crosshair is within HIT_RADIUS, it's a hit.
+ *
+ * Authority model (Phase 2):
+ *   - The SERVER owns health, score, death and respawn.
+ *   - Opponents appear at a stable per-player `bearing` from the server, so
+ *     turning your phone toward their bearing brings them into your sights.
+ *   - When you fire at an opponent in your crosshair, we POST a hit; the server
+ *     validates it and the result comes back to every client in the next poll.
  */
 
 const Game = (() => {
     const canvas = document.getElementById('canvas');
     const ctx    = canvas.getContext('2d');
 
-    // Game state
+    // Local view of server-authoritative state
     let myHealth  = 100;
     let myScore   = 0;
-    let opponents = [];   // [{ deviceId, name, team, health, projX, projY, isAlive, yaw, elev }]
-    let gameState = 'lobby';  // lobby | playing | ended
+    let myAlive   = true;
+    let lastHealth = 100;
+    let opponents = [];   // [{ deviceId, name, team, bearing, health, isAlive, _sx, _sy }]
+    let gameState = 'lobby';
     let myTeam    = 'red';
+    let currentTarget = null;   // opponent currently under the crosshair
 
     // Constants
-    const HIT_RADIUS      = 0.08;   // fraction of screen width — generous for phone play
-    const LASER_DURATION  = 120;    // ms
-    const RESPAWN_DELAY   = 3000;   // ms
+    const HIT_RADIUS     = 0.09;   // fraction of screen width — generous for phone play
+    const LASER_DURATION = 120;    // ms
+    const FIRE_COOLDOWN  = 220;     // ms between shots
+    const DAMAGE         = 25;
+    let   lastFireAt     = 0;
 
-    // Active laser beams [{x1,y1,x2,y2,color,born}]
     const lasers = [];
 
     // ── Canvas resize ─────────────────────────────────────────────────────────
@@ -42,45 +51,51 @@ const Game = (() => {
         if (gameState !== 'playing') return;
 
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-
         const now = Date.now();
 
-        // Draw laser beams
-        lasers.forEach((l, i) => {
+        // Laser beams
+        for (let i = lasers.length - 1; i >= 0; i--) {
+            const l = lasers[i];
             const age = now - l.born;
-            if (age > LASER_DURATION) { lasers.splice(i, 1); return; }
-            const alpha = 1 - age / LASER_DURATION;
+            if (age > LASER_DURATION) { lasers.splice(i, 1); continue; }
             ctx.save();
-            ctx.globalAlpha = alpha;
+            ctx.globalAlpha = 1 - age / LASER_DURATION;
             ctx.strokeStyle = l.color;
-            ctx.lineWidth   = 3;
+            ctx.lineWidth   = 4;
             ctx.shadowColor = l.color;
-            ctx.shadowBlur  = 12;
+            ctx.shadowBlur  = 14;
             ctx.beginPath();
             ctx.moveTo(l.x1, l.y1);
             ctx.lineTo(l.x2, l.y2);
             ctx.stroke();
             ctx.restore();
-        });
+        }
 
-        // Draw opponent beacons
+        const cx = canvas.width / 2, cy = canvas.height / 2;
+        let best = null;
+
+        // Opponent beacons
+        const bob = Math.sin(now / 600) * 2;   // gentle idle elevation so they read as "alive"
         opponents.forEach(opp => {
+            opp._sx = opp._sy = null;
             if (!opp.isAlive) return;
 
-            // Project using AR module
-            // For now we simulate yaw/elev from server state (later: GPS-based)
-            const proj = AR.project(opp.yaw || 0, opp.elev || 0);
+            const proj = AR.project(opp.bearing || 0, bob);
             if (!proj) return;
 
             const sx = proj.x * canvas.width;
             const sy = proj.y * canvas.height;
+            opp._sx = sx; opp._sy = sy;
 
-            opp._sx = sx; opp._sy = sy;  // cache for hit detection
+            // Track nearest-to-crosshair for aim assist / fire
+            const dx = (sx - cx) / canvas.width;
+            const dy = (sy - cy) / canvas.height;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist < HIT_RADIUS && (!best || dist < best.dist)) best = { opp, dist };
 
             const color = opp.team === 'red' ? '#e74c3c' : '#3498db';
-            const size  = 36;
+            const size  = 38;
 
-            // Glow ring
             ctx.save();
             ctx.beginPath();
             ctx.arc(sx, sy, size, 0, Math.PI * 2);
@@ -90,121 +105,127 @@ const Game = (() => {
             ctx.shadowBlur  = 20;
             ctx.stroke();
 
-            // Player initial
             ctx.fillStyle = color;
-            ctx.font = `bold 16px 'Segoe UI'`;
+            ctx.font = `bold 18px 'Segoe UI'`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(opp.name[0].toUpperCase(), sx, sy);
+            ctx.fillText((opp.name[0] || '?').toUpperCase(), sx, sy);
 
-            // Health bar above beacon
-            const barW = 50, barH = 5;
+            // name tag
+            ctx.font = `12px 'Segoe UI'`;
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.fillText(opp.name, sx, sy + size + 14);
+
+            // Health bar
+            const barW = 54, barH = 6;
             ctx.fillStyle = 'rgba(0,0,0,0.5)';
-            ctx.fillRect(sx - barW/2, sy - size - 10, barW, barH);
-            ctx.fillStyle = opp.health > 50 ? '#2ecc71' : '#e74c3c';
-            ctx.fillRect(sx - barW/2, sy - size - 10, barW * (opp.health / 100), barH);
-
+            ctx.fillRect(sx - barW/2, sy - size - 12, barW, barH);
+            ctx.fillStyle = opp.health > 50 ? '#2ecc71' : (opp.health > 20 ? '#f39c12' : '#e74c3c');
+            ctx.fillRect(sx - barW/2, sy - size - 12, barW * (opp.health / 100), barH);
             ctx.restore();
         });
-    }
 
+        currentTarget = best ? best.opp : null;
+        document.getElementById('crosshair')?.classList.toggle('enemy', !!currentTarget);
+    }
     requestAnimationFrame(loop);
 
     // ── Fire / hit detection ──────────────────────────────────────────────────
 
     function fire() {
-        if (gameState !== 'playing' || myHealth <= 0) return;
+        if (gameState !== 'playing' || !myAlive) return;
+        const now = Date.now();
+        if (now - lastFireAt < FIRE_COOLDOWN) return;
+        lastFireAt = now;
 
-        vibrate(30);
+        FX.gunshot();
+        FX.muzzleFlash();
+        vibrate(25);
 
-        const cx = canvas.width  / 2;
-        const cy = canvas.height / 2;
+        const cx = canvas.width / 2, cy = canvas.height / 2;
+        const target = currentTarget;
 
-        let hit = null;
-        for (const opp of opponents) {
-            if (!opp.isAlive || opp._sx == null) continue;
-            const dx = (opp._sx - cx) / canvas.width;
-            const dy = (opp._sy - cy) / canvas.height;
-            if (Math.sqrt(dx*dx + dy*dy) < HIT_RADIUS) {
-                if (!hit || Math.sqrt(dx*dx + dy*dy) < hit.dist) {
-                    hit = { opp, dist: Math.sqrt(dx*dx + dy*dy) };
-                }
-            }
-        }
-
-        // Draw laser from center to target (or into void)
         const color = myTeam === 'red' ? '#ff4500' : '#00aaff';
-        const targetX = hit ? hit.opp._sx : cx + (Math.random() - 0.5) * 100;
-        const targetY = hit ? hit.opp._sy : cy + (Math.random() - 0.5) * 100;
-        lasers.push({ x1: cx, y1: cy, x2: targetX, y2: targetY, color, born: Date.now() });
+        const tx = target ? target._sx : cx + (Math.random() - 0.5) * 80;
+        const ty = target ? target._sy : cy + (Math.random() - 0.5) * 80;
+        lasers.push({ x1: cx, y1: cy, x2: tx, y2: ty, color, born: now });
 
-        if (hit) {
-            const damage = 25;
-            Network.sendHit(hit.opp.deviceId, damage);
-            showHitMarker(hit.opp._sx, hit.opp._sy);
-            myScore += 10;
-            updateHUD();
+        if (target) {
+            // Optimistic local feedback — authoritative result arrives via poll
+            FX.hitConfirm();
+            FX.hitSpark(tx / canvas.width, ty / canvas.height);
+            vibrate(50);
+            Network.sendHit(target.deviceId, DAMAGE);
         }
     }
 
-    function showHitMarker(x, y) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(x, y, 20, 0, Math.PI * 2);
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        ctx.restore();
-        vibrate(60);
-    }
-
-    // ── State from server ─────────────────────────────────────────────────────
+    // ── State from server (authoritative) ───────────────────────────────────────
 
     function applyServerState(snap) {
         if (snap.state !== gameState) {
             gameState = snap.state;
             UI.onStateChange(gameState, snap);
+            if (gameState !== 'playing') FX.lowHealth(false);
         }
 
-        // Update opponent list (exclude self)
         const did = SW_CONFIG.deviceId;
+
+        // Opponents — stable server bearing drives their on-screen position
         opponents = snap.players
             .filter(p => p.deviceId !== did)
-            .map(p => ({
-                ...p,
-                _sx: null, _sy: null,
-                yaw:  (opponents.find(o => o.deviceId === p.deviceId) || {}).yaw  || Math.random() * 360,
-                elev: (opponents.find(o => o.deviceId === p.deviceId) || {}).elev || 0,
-            }));
+            .map(p => ({ ...p, _sx: null, _sy: null }));
 
-        // Process events
+        // My own record is the source of truth for health/score/alive
+        const me = snap.players.find(p => p.deviceId === did);
+        if (me) {
+            const wasAlive = myAlive;
+            myTeam   = me.team || myTeam;
+            myHealth = me.health;
+            myScore  = me.score;
+            myAlive  = me.isAlive;
+
+            if (myHealth < lastHealth && myAlive) {
+                // Took damage this tick
+                FX.hurt(); FX.blood(); FX.screenShake();
+                vibrate([40, 30, 60]);
+            }
+            if (wasAlive && !myAlive) {
+                FX.death();
+                FX.banner('ELIMINATED', 'fx-banner-dead');
+            }
+            if (!wasAlive && myAlive) {
+                FX.respawn();
+                FX.banner('RESPAWNED');
+            }
+            FX.lowHealth(myAlive && myHealth > 0 && myHealth <= 30);
+            lastHealth = myHealth;
+        }
+
+        // Effect events (each delivered once — network.js advances the cursor)
         for (const ev of snap.events || []) {
-            if (ev.type === 'hit' && ev.payload?.target === did) {
-                applyHit(ev.payload.damage || 25);
+            if (ev.type === 'damage' && ev.payload?.shooterId === did && ev.payload?.targetId !== did) {
+                // Confirmed hit on an enemy — floating damage number at their beacon
+                const opp = opponents.find(o => o.deviceId === ev.payload.targetId);
+                if (opp && opp._sx != null) {
+                    FX.damageNumber(opp._sx / canvas.width, opp._sy / canvas.height, ev.payload.damage);
+                }
+            }
+            if (ev.type === 'kill') {
+                const p = ev.payload || {};
+                if (p.shooterId === did)      FX.killFeed(`You eliminated ${p.targetName}`);
+                else if (p.targetId === did)  FX.killFeed(`${p.shooterName} eliminated you`);
+                else                          FX.killFeed(`${p.shooterName} eliminated ${p.targetName}`);
             }
         }
 
         updateHUD();
     }
 
-    function applyHit(damage) {
-        myHealth = Math.max(0, myHealth - damage);
-        UI.showHitFlash();
-        vibrate([50, 30, 80]);
-        updateHUD();
-        if (myHealth <= 0) {
-            setTimeout(respawn, RESPAWN_DELAY);
-        }
-    }
-
-    function respawn() {
-        myHealth = 100;
-        updateHUD();
-    }
-
     function updateHUD() {
-        document.getElementById('health-fill').style.width = myHealth + '%';
-        document.getElementById('my-score').textContent = myScore;
+        const fill = document.getElementById('health-fill');
+        if (fill) fill.style.width = Math.max(0, myHealth) + '%';
+        const score = document.getElementById('my-score');
+        if (score) score.textContent = myScore;
     }
 
     // ── Public API ────────────────────────────────────────────────────────────
@@ -214,15 +235,16 @@ const Game = (() => {
         applyServerState,
         get myScore()  { return myScore; },
         get myHealth() { return myHealth; },
+        get yaw()      { return AR.yaw; },
         setTeam(t) { myTeam = t; },
         reset() {
-            myHealth = 100; myScore = 0;
-            opponents = []; lasers.length = 0;
+            myHealth = 100; myScore = 0; myAlive = true; lastHealth = 100;
+            opponents = []; lasers.length = 0; currentTarget = null;
             gameState = 'lobby';
+            FX.lowHealth(false);
             updateHUD();
         },
     };
 })();
 
-// Make Game accessible for heartbeat in network.js
 window.Game = Game;
