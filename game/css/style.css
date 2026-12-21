@@ -1,0 +1,170 @@
+/* ── Reset ───────────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #000;
+  font-family: 'Segoe UI', sans-serif;
+  color: #fff;
+  touch-action: none;
+  user-select: none;
+}
+
+/* ── Camera + Canvas ─────────────────────────────────────────────────────── */
+#camera, #canvas {
+  position: fixed; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+}
+#camera { z-index: 1; }
+#canvas { z-index: 2; background: transparent; pointer-events: none; }
+
+/* ── HUD ─────────────────────────────────────────────────────────────────── */
+#hud {
+  position: fixed; inset: 0; z-index: 10;
+  pointer-events: none;
+}
+
+#health-bar {
+  position: absolute; bottom: 24px; left: 50%;
+  transform: translateX(-50%);
+  width: 200px; height: 10px;
+  background: rgba(255,255,255,0.2);
+  border-radius: 5px; overflow: hidden;
+}
+#health-fill {
+  height: 100%; width: 100%;
+  background: linear-gradient(90deg, #ff4500, #ffcc00);
+  transition: width 0.2s;
+}
+
+#score-panel {
+  position: absolute; top: 20px; left: 50%;
+  transform: translateX(-50%);
+  font-size: 22px; font-weight: 700;
+  text-shadow: 0 0 8px rgba(255,69,0,0.8);
+}
+
+#crosshair {
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 40px; height: 40px;
+  border: 2px solid rgba(255,255,255,0.7);
+  border-radius: 50%;
+}
+#crosshair::before, #crosshair::after {
+  content: '';
+  position: absolute;
+  background: rgba(255,255,255,0.7);
+}
+#crosshair::before { width: 2px; height: 16px; top: 50%; left: 50%; transform: translate(-50%,-50%); }
+#crosshair::after  { width: 16px; height: 2px; top: 50%; left: 50%; transform: translate(-50%,-50%); }
+
+#ammo-panel {
+  position: absolute; bottom: 24px; right: 24px;
+  font-size: 20px; opacity: 0.8;
+}
+
+/* ── Fire button ─────────────────────────────────────────────────────────── */
+#fire-btn {
+  display: none;    /* shown by JS when HUD is active */
+  position: fixed; bottom: 60px; right: 32px; z-index: 20;
+  width: 90px; height: 90px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #ff6a00, #c0392b);
+  border: 3px solid rgba(255,255,255,0.3);
+  box-shadow: 0 0 24px rgba(255,69,0,0.6);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#fire-btn:active { transform: scale(0.92); }
+
+/* ── Screens ─────────────────────────────────────────────────────────────── */
+.screen {
+  display: none;
+  position: fixed; inset: 0; z-index: 30;
+  flex-direction: column; align-items: center; justify-content: center;
+  gap: 16px;
+  padding: 32px;
+  background: rgba(0,0,0,0.88);
+}
+.screen.active { display: flex; }
+
+.logo {
+  font-size: 42px; font-weight: 900; letter-spacing: -1px;
+  background: linear-gradient(135deg, #ff4500, #ffcc00);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  margin-bottom: 8px;
+}
+
+input[type="text"] {
+  background: rgba(255,255,255,0.1);
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 10px;
+  color: #fff; font-size: 18px;
+  padding: 12px 16px; width: 100%; max-width: 320px;
+  outline: none;
+  text-align: center; letter-spacing: 2px;
+}
+input[type="text"]::placeholder { color: rgba(255,255,255,0.4); letter-spacing: 0; }
+input[type="text"]:focus { border-color: #ff4500; }
+
+.btn-primary, .btn-secondary {
+  border: none; border-radius: 12px;
+  font-size: 17px; font-weight: 700; cursor: pointer;
+  padding: 14px 32px; width: 100%; max-width: 320px;
+  transition: transform 0.1s, opacity 0.1s;
+  letter-spacing: 0.5px;
+}
+.btn-primary  { background: linear-gradient(135deg, #ff4500, #c0392b); color: #fff; }
+.btn-secondary{ background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.2); }
+.btn-primary:active, .btn-secondary:active { transform: scale(0.97); opacity: 0.85; }
+
+.separator { color: rgba(255,255,255,0.3); font-size: 13px; }
+
+#join-row {
+  display: flex; gap: 10px; width: 100%; max-width: 320px;
+}
+#join-code { flex: 1; text-transform: uppercase; }
+#join-row .btn-secondary { width: auto; padding: 14px 20px; }
+
+.error-text { color: #ff6b6b; font-size: 14px; min-height: 20px; text-align: center; }
+
+.tagline { color: rgba(255,255,255,0.35); font-size: 13px; margin-top: 8px; }
+
+/* ── Waiting room ────────────────────────────────────────────────────────── */
+#screen-waiting h2 { font-size: 28px; }
+#room-code-display {
+  font-size: 36px; letter-spacing: 6px; font-weight: 900;
+  color: #ffcc00; display: block; margin: 4px 0 16px;
+}
+.hint { color: rgba(255,255,255,0.4); font-size: 13px; }
+#player-list { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 8px; }
+.player-row {
+  display: flex; align-items: center; gap: 10px;
+  background: rgba(255,255,255,0.08); border-radius: 8px; padding: 10px 14px;
+}
+.player-team-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.team-red { background: #e74c3c; }
+.team-blue { background: #3498db; }
+.player-row-name { flex: 1; font-size: 15px; }
+.player-ready-badge { font-size: 12px; color: #2ecc71; }
+
+/* ── Countdown ───────────────────────────────────────────────────────────── */
+#countdown-num {
+  font-size: 120px; font-weight: 900;
+  animation: pulse 1s ease-in-out;
+  background: linear-gradient(135deg, #ff4500, #ffcc00);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+@keyframes pulse { 0%,100%{ transform: scale(1); } 50%{ transform: scale(1.15); } }
+
+/* ── Hit flash ───────────────────────────────────────────────────────────── */
+.hit-flash {
+  position: fixed; inset: 0; z-index: 25;
+  background: rgba(255, 0, 0, 0.35);
+  animation: hitflash 0.3s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes hitflash { from{ opacity:1; } to{ opacity:0; } }
