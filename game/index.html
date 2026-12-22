@@ -23,14 +23,15 @@
 
 <!-- ── HUD ───────────────────────────────────────────────────────────────── -->
 <div id="hud">
-  <div id="health-bar"><div id="health-fill"></div></div>
+  <div id="pts-bar">
+    <div id="pts-fill"></div>
+    <span id="pts-num">1000</span>
+  </div>
   <div id="score-panel">
     <span id="my-score">0</span>
-    <span id="hud-sep"> / </span>
-    <span id="kills-needed">10</span>
+    <span style="opacity:.5;font-size:14px"> pts</span>
   </div>
   <div id="crosshair"></div>
-  <div id="ammo-panel"><span id="ammo">∞</span></div>
 </div>
 
 <!-- ── Fire button ───────────────────────────────────────────────────────── -->
@@ -67,6 +68,7 @@
 
 <div id="screen-gameover" class="screen">
   <h2 id="result-title">Game Over!</h2>
+  <p id="result-subtitle" class="tagline"></p>
   <div id="final-scores"></div>
   <button class="btn-primary" id="btn-rematch">Rematch</button>
   <button class="btn-secondary" id="btn-mainmenu">Main Menu</button>

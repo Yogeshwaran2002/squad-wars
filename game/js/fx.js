@@ -84,6 +84,14 @@ const FX = (() => {
         tone(400, 0.6, 'sawtooth', 0.4, 60);    // long descending — you died
     }
 
+    function victory() {
+        // Triumphant ascending arpeggio
+        const t = ac?.currentTime || 0;
+        [[440,0],[550,0.15],[660,0.3],[880,0.5]].forEach(([f, delay]) => {
+            setTimeout(() => tone(f, 0.4, 'sine', 0.35), delay * 1000);
+        });
+    }
+
     function respawn() {
         tone(300, 0.4, 'sine', 0.3, 900);       // rising — back in action
     }
@@ -119,14 +127,25 @@ const FX = (() => {
         setTimeout(() => el.remove(), 700);
     }
 
-    function damageNumber(xFrac, yFrac, dmg, isKill = false) {
+    function damageNumber(xFrac, yFrac, dmg, isKill = false, ptsRemaining = null) {
         const el = document.createElement('div');
         el.className = 'fx-dmg' + (isKill ? ' fx-dmg-kill' : '');
-        el.textContent = isKill ? 'ELIMINATED' : `-${dmg}`;
+        if (isKill) {
+            el.textContent = 'ELIMINATED 💀';
+        } else {
+            el.textContent = `-${dmg} pts`;
+            // Show remaining pts below damage number if provided
+            if (ptsRemaining !== null) {
+                const sub = document.createElement('div');
+                sub.className = 'fx-dmg-sub';
+                sub.textContent = ptsRemaining + ' left';
+                el.appendChild(sub);
+            }
+        }
         el.style.left = (xFrac * 100) + '%';
         el.style.top  = (yFrac * 100) + '%';
         layer().appendChild(el);
-        setTimeout(() => el.remove(), 900);
+        setTimeout(() => el.remove(), 1200);
     }
 
     function hitSpark(xFrac, yFrac) {
@@ -170,7 +189,7 @@ const FX = (() => {
 
     return {
         unlock,
-        gunshot, hitConfirm, hurt, death, respawn, beep,
+        gunshot, hitConfirm, hurt, death, respawn, beep, victory,
         muzzleFlash, blood, damageNumber, hitSpark, screenShake,
         killFeed, lowHealth, banner,
     };

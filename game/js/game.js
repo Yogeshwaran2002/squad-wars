@@ -1,37 +1,33 @@
 /**
  * game.js — Core game loop: render, aim, hit detection, scoring, effects.
  *
- * Renders on top of the camera feed using a 2D canvas.
- * Uses gyroscope yaw/pitch from ar.js to aim.
- *
- * Authority model (Phase 2):
- *   - The SERVER owns health, score, death and respawn.
- *   - Opponents appear at a stable per-player `bearing` from the server, so
- *     turning your phone toward their bearing brings them into your sights.
- *   - When you fire at an opponent in your crosshair, we POST a hit; the server
- *     validates it and the result comes back to every client in the next poll.
+ * Points model (Phase 2):
+ *   - Every player starts with 1000 pts.
+ *   - Each hit costs 25 pts. At 0 → permanently eliminated, no respawn.
+ *   - Last player standing wins. Server is authoritative for all pts/score/state.
+ *   - Opponents appear at a stable server-assigned bearing (60° ring).
  */
 
 const Game = (() => {
     const canvas = document.getElementById('canvas');
     const ctx    = canvas.getContext('2d');
 
-    // Local view of server-authoritative state
-    let myHealth  = 100;
-    let myScore   = 0;
-    let myAlive   = true;
-    let lastHealth = 100;
-    let opponents = [];   // [{ deviceId, name, team, bearing, health, isAlive, _sx, _sy }]
-    let gameState = 'lobby';
-    let myTeam    = 'red';
-    let currentTarget = null;   // opponent currently under the crosshair
+    // Server-authoritative local mirror
+    let myPts      = 1000;
+    let myScore    = 0;
+    let myAlive    = true;
+    let lastPts    = 1000;
+    let opponents  = [];
+    let gameState  = 'lobby';
+    let myTeam     = 'red';
+    let currentTarget = null;
 
     // Constants
-    const HIT_RADIUS     = 0.09;   // fraction of screen width — generous for phone play
-    const LASER_DURATION = 120;    // ms
-    const FIRE_COOLDOWN  = 220;     // ms between shots
+    const HIT_RADIUS     = 0.09;
+    const LASER_DURATION = 120;
+    const FIRE_COOLDOWN  = 220;
     const DAMAGE         = 25;
-    let   lastFireAt     = 0;
+    let lastFireAt       = 0;
 
     const lasers = [];
 
@@ -75,7 +71,7 @@ const Game = (() => {
         let best = null;
 
         // Opponent beacons
-        const bob = Math.sin(now / 600) * 2;   // gentle idle elevation so they read as "alive"
+        const bob = Math.sin(now / 600) * 2;
         opponents.forEach(opp => {
             opp._sx = opp._sy = null;
             if (!opp.isAlive) return;
@@ -87,7 +83,6 @@ const Game = (() => {
             const sy = proj.y * canvas.height;
             opp._sx = sx; opp._sy = sy;
 
-            // Track nearest-to-crosshair for aim assist / fire
             const dx = (sx - cx) / canvas.width;
             const dy = (sy - cy) / canvas.height;
             const dist = Math.sqrt(dx*dx + dy*dy);
@@ -97,6 +92,7 @@ const Game = (() => {
             const size  = 38;
 
             ctx.save();
+            // Glow ring — pulse faster when low pts
             ctx.beginPath();
             ctx.arc(sx, sy, size, 0, Math.PI * 2);
             ctx.strokeStyle = color;
@@ -105,23 +101,31 @@ const Game = (() => {
             ctx.shadowBlur  = 20;
             ctx.stroke();
 
+            // Player initial
             ctx.fillStyle = color;
             ctx.font = `bold 18px 'Segoe UI'`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText((opp.name[0] || '?').toUpperCase(), sx, sy);
 
-            // name tag
+            // Name tag
             ctx.font = `12px 'Segoe UI'`;
             ctx.fillStyle = 'rgba(255,255,255,0.85)';
             ctx.fillText(opp.name, sx, sy + size + 14);
 
-            // Health bar
+            // Pts bar above beacon (shows 0–1000 scale)
             const barW = 54, barH = 6;
+            const ptsFrac = opp.pts / 1000;
             ctx.fillStyle = 'rgba(0,0,0,0.5)';
             ctx.fillRect(sx - barW/2, sy - size - 12, barW, barH);
-            ctx.fillStyle = opp.health > 50 ? '#2ecc71' : (opp.health > 20 ? '#f39c12' : '#e74c3c');
-            ctx.fillRect(sx - barW/2, sy - size - 12, barW * (opp.health / 100), barH);
+            ctx.fillStyle = ptsFrac > 0.5 ? '#2ecc71' : (ptsFrac > 0.2 ? '#f39c12' : '#e74c3c');
+            ctx.fillRect(sx - barW/2, sy - size - 12, barW * ptsFrac, barH);
+
+            // Pts number
+            ctx.font = `10px 'Segoe UI'`;
+            ctx.fillStyle = 'rgba(255,255,255,0.7)';
+            ctx.fillText(opp.pts + ' pts', sx, sy - size - 18);
+
             ctx.restore();
         });
 
@@ -144,14 +148,12 @@ const Game = (() => {
 
         const cx = canvas.width / 2, cy = canvas.height / 2;
         const target = currentTarget;
-
         const color = myTeam === 'red' ? '#ff4500' : '#00aaff';
         const tx = target ? target._sx : cx + (Math.random() - 0.5) * 80;
         const ty = target ? target._sy : cy + (Math.random() - 0.5) * 80;
         lasers.push({ x1: cx, y1: cy, x2: tx, y2: ty, color, born: now });
 
         if (target) {
-            // Optimistic local feedback — authoritative result arrives via poll
             FX.hitConfirm();
             FX.hitSpark(tx / canvas.width, ty / canvas.height);
             vibrate(50);
@@ -159,7 +161,7 @@ const Game = (() => {
         }
     }
 
-    // ── State from server (authoritative) ───────────────────────────────────────
+    // ── State from server ─────────────────────────────────────────────────────
 
     function applyServerState(snap) {
         if (snap.state !== gameState) {
@@ -170,51 +172,49 @@ const Game = (() => {
 
         const did = SW_CONFIG.deviceId;
 
-        // Opponents — stable server bearing drives their on-screen position
+        // Opponents — use server pts + bearing
         opponents = snap.players
             .filter(p => p.deviceId !== did)
             .map(p => ({ ...p, _sx: null, _sy: null }));
 
-        // My own record is the source of truth for health/score/alive
+        // My authoritative record
         const me = snap.players.find(p => p.deviceId === did);
         if (me) {
             const wasAlive = myAlive;
             myTeam   = me.team || myTeam;
-            myHealth = me.health;
+            myPts    = me.pts;
             myScore  = me.score;
             myAlive  = me.isAlive;
 
-            if (myHealth < lastHealth && myAlive) {
-                // Took damage this tick
+            if (myPts < lastPts && myAlive) {
                 FX.hurt(); FX.blood(); FX.screenShake();
                 vibrate([40, 30, 60]);
             }
             if (wasAlive && !myAlive) {
                 FX.death();
-                FX.banner('ELIMINATED', 'fx-banner-dead');
+                FX.banner('ELIMINATED 💀', 'fx-banner-dead');
             }
-            if (!wasAlive && myAlive) {
-                FX.respawn();
-                FX.banner('RESPAWNED');
-            }
-            FX.lowHealth(myAlive && myHealth > 0 && myHealth <= 30);
-            lastHealth = myHealth;
+            FX.lowHealth(myAlive && myPts > 0 && myPts <= 250);
+            lastPts = myPts;
         }
 
-        // Effect events (each delivered once — network.js advances the cursor)
+        // Events
         for (const ev of snap.events || []) {
-            if (ev.type === 'damage' && ev.payload?.shooterId === did && ev.payload?.targetId !== did) {
-                // Confirmed hit on an enemy — floating damage number at their beacon
+            if (ev.type === 'game_over' && ev.payload?.winnerId === did) {
+                if (window.FX) FX.victory();
+            }
+            if (ev.type === 'damage' && ev.payload?.shooterId === did) {
                 const opp = opponents.find(o => o.deviceId === ev.payload.targetId);
                 if (opp && opp._sx != null) {
-                    FX.damageNumber(opp._sx / canvas.width, opp._sy / canvas.height, ev.payload.damage);
+                    FX.damageNumber(opp._sx / canvas.width, opp._sy / canvas.height,
+                        ev.payload.damage, false, opp.pts);
                 }
             }
             if (ev.type === 'kill') {
                 const p = ev.payload || {};
-                if (p.shooterId === did)      FX.killFeed(`You eliminated ${p.targetName}`);
-                else if (p.targetId === did)  FX.killFeed(`${p.shooterName} eliminated you`);
-                else                          FX.killFeed(`${p.shooterName} eliminated ${p.targetName}`);
+                if (p.shooterId === did)      FX.killFeed(`⚡ You eliminated ${p.targetName}`);
+                else if (p.targetId === did)  FX.killFeed(`💀 ${p.shooterName} eliminated you`);
+                else                          FX.killFeed(`${p.shooterName} ⚡ ${p.targetName}`);
             }
         }
 
@@ -222,8 +222,10 @@ const Game = (() => {
     }
 
     function updateHUD() {
-        const fill = document.getElementById('health-fill');
-        if (fill) fill.style.width = Math.max(0, myHealth) + '%';
+        const fill = document.getElementById('pts-fill');
+        if (fill) fill.style.width = Math.max(0, (myPts / 1000) * 100) + '%';
+        const ptsNum = document.getElementById('pts-num');
+        if (ptsNum) ptsNum.textContent = myPts;
         const score = document.getElementById('my-score');
         if (score) score.textContent = myScore;
     }
@@ -234,11 +236,11 @@ const Game = (() => {
         fire,
         applyServerState,
         get myScore()  { return myScore; },
-        get myHealth() { return myHealth; },
+        get myPts()    { return myPts; },
         get yaw()      { return AR.yaw; },
         setTeam(t) { myTeam = t; },
         reset() {
-            myHealth = 100; myScore = 0; myAlive = true; lastHealth = 100;
+            myPts = 1000; myScore = 0; myAlive = true; lastPts = 1000;
             opponents = []; lasers.length = 0; currentTarget = null;
             gameState = 'lobby';
             FX.lowHealth(false);

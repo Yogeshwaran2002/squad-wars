@@ -36,16 +36,22 @@ const UI = (() => {
         `).join('');
     }
 
-    function renderFinalScores(players) {
-        const sorted = [...players].sort((a, b) => b.score - a.score);
-        document.getElementById('final-scores').innerHTML = sorted.map((p, i) => `
-            <div class="player-row">
-              <span style="width:24px;text-align:center;opacity:.6">${i + 1}</span>
-              <div class="player-team-dot team-${p.team}"></div>
-              <span class="player-row-name">${escHtml(p.name)}</span>
-              <span style="font-weight:700;color:#ffcc00">${p.score}</span>
-            </div>
-        `).join('');
+    function renderFinalScores(players, winnerId, myId) {
+        const sorted = Array.isArray(players)
+            ? players
+            : [...players].sort((a, b) => b.score - a.score);
+        document.getElementById('final-scores').innerHTML = sorted.map((p, i) => {
+            const isWinner = p.deviceId === winnerId || (winnerId === undefined && i === 0);
+            const isMe = p.deviceId === myId;
+            return `
+            <div class="player-row ${isWinner ? 'row-winner' : ''} ${isMe ? 'row-me' : ''}">
+              <span class="rank-num">${i + 1}</span>
+              <div class="player-team-dot team-${p.team || 'red'}"></div>
+              <span class="player-row-name">${escHtml(p.name || p)}${isMe ? ' (you)' : ''}</span>
+              <span class="stat-kills">${p.kills ?? 0}K</span>
+              <span class="stat-score">${p.score ?? p}</span>
+            </div>`;
+        }).join('');
     }
 
     function onStateChange(newState, snap) {
@@ -60,11 +66,28 @@ const UI = (() => {
             showHUD(true);
         } else if (newState === 'ended') {
             showHUD(false);
-            renderFinalScores(snap.players || []);
-            const me = snap.players?.find(p => p.deviceId === SW_CONFIG.deviceId);
-            const topScore = Math.max(...(snap.players || []).map(p => p.score));
-            document.getElementById('result-title').textContent =
-                me?.score === topScore ? '🏆 You Won!' : 'Game Over!';
+            const did = SW_CONFIG.deviceId;
+            const isWinner = snap.winner === did;
+
+            // Find the game_over event for the ranking
+            const goEv = (snap.events || []).find(e => e.type === 'game_over');
+            const ranking = goEv?.payload?.ranking || snap.players.slice().sort((a,b) => b.score - a.score);
+            const winnerName = goEv?.payload?.winnerName
+                || snap.players.find(p => p.deviceId === snap.winner)?.name
+                || 'Unknown';
+
+            renderFinalScores(ranking, snap.winner, did);
+
+            if (isWinner) {
+                document.getElementById('result-title').textContent = '🏆 VICTORY!';
+                document.getElementById('result-subtitle').textContent = 'Last one standing!';
+                document.getElementById('screen-gameover').dataset.outcome = 'win';
+                if (window.FX) { FX.banner('VICTORY! 🏆', 'fx-banner-win'); }
+            } else {
+                document.getElementById('result-title').textContent = '💀 DEFEATED';
+                document.getElementById('result-subtitle').textContent = `${winnerName} won!`;
+                document.getElementById('screen-gameover').dataset.outcome = 'lose';
+            }
             show('screen-gameover');
         }
     }

@@ -26,17 +26,27 @@ html, body {
   pointer-events: none;
 }
 
-#health-bar {
+/* Pts bar — bottom center, shows 1000 → 0 */
+#pts-bar {
   position: absolute; bottom: 24px; left: 50%;
   transform: translateX(-50%);
-  width: 200px; height: 10px;
-  background: rgba(255,255,255,0.2);
-  border-radius: 5px; overflow: hidden;
+  width: 220px; height: 14px;
+  background: rgba(255,255,255,0.15);
+  border-radius: 7px; overflow: visible;
+  display: flex; align-items: center;
 }
-#health-fill {
+#pts-fill {
   height: 100%; width: 100%;
-  background: linear-gradient(90deg, #ff4500, #ffcc00);
-  transition: width 0.2s;
+  background: linear-gradient(90deg, #e74c3c 0%, #f39c12 50%, #2ecc71 100%);
+  background-size: 220px 100%;
+  border-radius: 7px;
+  transition: width 0.25s;
+}
+#pts-num {
+  position: absolute; left: calc(100% + 8px);
+  font-size: 13px; font-weight: 700; color: #fff;
+  text-shadow: 0 1px 4px rgba(0,0,0,0.8);
+  white-space: nowrap;
 }
 
 #score-panel {
@@ -60,11 +70,6 @@ html, body {
 }
 #crosshair::before { width: 2px; height: 16px; top: 50%; left: 50%; transform: translate(-50%,-50%); }
 #crosshair::after  { width: 16px; height: 2px; top: 50%; left: 50%; transform: translate(-50%,-50%); }
-
-#ammo-panel {
-  position: absolute; bottom: 24px; right: 24px;
-  font-size: 20px; opacity: 0.8;
-}
 
 /* ── Fire button ─────────────────────────────────────────────────────────── */
 #fire-btn {
@@ -160,7 +165,34 @@ input[type="text"]:focus { border-color: #ff4500; }
 }
 @keyframes pulse { 0%,100%{ transform: scale(1); } 50%{ transform: scale(1.15); } }
 
-/* ── Hit flash ───────────────────────────────────────────────────────────── */
+/* ── Gameover screen — win vs lose ───────────────────────────────────────── */
+#screen-gameover[data-outcome="win"] {
+  background: radial-gradient(ellipse at center, rgba(0,80,0,0.92) 0%, rgba(0,0,0,0.92) 70%);
+}
+#screen-gameover[data-outcome="lose"] {
+  background: radial-gradient(ellipse at center, rgba(80,0,0,0.92) 0%, rgba(0,0,0,0.92) 70%);
+}
+#result-title {
+  font-size: 44px; font-weight: 900; letter-spacing: 1px;
+}
+#screen-gameover[data-outcome="win"] #result-title  { color: #2ecc71; text-shadow: 0 0 24px rgba(46,204,113,0.8); }
+#screen-gameover[data-outcome="lose"] #result-title { color: #e74c3c; text-shadow: 0 0 24px rgba(231,76,60,0.8); }
+
+/* Final score table */
+.rank-num { width: 24px; text-align: center; opacity: .6; font-size: 14px; }
+.stat-kills { font-size: 13px; color: #ff6b6b; min-width: 32px; text-align: right; }
+.stat-score { font-weight: 700; color: #ffcc00; min-width: 36px; text-align: right; }
+.row-winner { background: rgba(46,204,113,0.18) !important; border: 1px solid rgba(46,204,113,0.4); }
+.row-me     { border: 1px solid rgba(255,204,0,0.4); }
+
+/* fx-banner win variant */
+.fx-banner-win  { color: #2ecc71; }
+
+/* Floating damage number — pts sub-label */
+.fx-dmg-sub {
+  font-size: 13px; font-weight: 400; color: rgba(255,230,100,0.85);
+  margin-top: 2px; text-align: center;
+}
 .hit-flash {
   position: fixed; inset: 0; z-index: 25;
   background: rgba(255, 0, 0, 0.35);
